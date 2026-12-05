@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Pause, Volume2, VolumeX, Maximize, Minimize } from 'lucide-react';
+import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Captions } from 'lucide-react';
 
 interface CustomYouTubePlayerProps {
   videoId: string;
@@ -57,8 +57,10 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
+  const [captionsEnabled, setCaptionsEnabled] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const captionsEnabledRef = useRef(false);
 
   useEffect(() => {
     let destroyed = false;
@@ -89,6 +91,7 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
           iv_load_policy: 3,
           modestbranding: 1,
           playsinline: 1,
+          cc_load_policy: 0,
           origin: window.location.origin
         },
         events: {
@@ -99,6 +102,23 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
               const dur = e.target.getDuration();
               if (dur) setDuration(dur);
               setIsMuted(Boolean(e.target.isMuted?.()));
+              if (captionsEnabledRef.current) {
+                e.target.loadModule?.('captions');
+              } else {
+                e.target.unloadModule?.('captions');
+              }
+            } catch {}
+          },
+          onApiChange: (e: any) => {
+            if (destroyed) return;
+            try {
+              if (captionsEnabledRef.current) {
+                const tracks = e.target.getOption?.('captions', 'tracklist');
+                if (Array.isArray(tracks) && tracks.length > 0) {
+                  const preferred = tracks.find((t: any) => t.languageCode?.startsWith('en')) || tracks[0];
+                  e.target.setOption?.('captions', 'track', { languageCode: preferred.languageCode });
+                }
+              }
             } catch {}
           },
           onStateChange: (e: any) => {
@@ -193,6 +213,27 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
     } catch {}
   };
 
+  const toggleCaptions = () => {
+    const next = !captionsEnabled;
+    captionsEnabledRef.current = next;
+    setCaptionsEnabled(next);
+    const player = playerRef.current;
+    if (!player || !isReady) return;
+    try {
+      if (next) {
+        player.loadModule?.('captions');
+        const tracks = player.getOption?.('captions', 'tracklist');
+        if (Array.isArray(tracks) && tracks.length > 0) {
+          const preferred = tracks.find((t: any) => t.languageCode?.startsWith('en')) || tracks[0];
+          player.setOption?.('captions', 'track', { languageCode: preferred.languageCode });
+        }
+      } else {
+        player.setOption?.('captions', 'track', {});
+        player.unloadModule?.('captions');
+      }
+    } catch {}
+  };
+
   const toggleFullscreen = async () => {
     if (!wrapperRef.current) return;
     try {
@@ -219,14 +260,17 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
         userSelect: 'none'
       }}
     >
-      {/* Non-interactive YouTube IFrame Host */}
+      {/* Non-interactive YouTube IFrame Host (sits above the 52px control bar so captions are never clipped) */}
       <div
         ref={hostRef}
         style={{
           position: 'absolute',
-          inset: 0,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: '52px',
           width: '100%',
-          height: '100%',
+          height: 'calc(100% - 52px)',
           pointerEvents: 'none'
         }}
       />
@@ -364,6 +408,31 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
           <option value={1.5}>1.5x</option>
           <option value={2}>2x</option>
         </select>
+
+        <button
+          type="button"
+          onClick={toggleCaptions}
+          disabled={!isReady}
+          aria-label={captionsEnabled ? 'Turn off captions' : 'Turn on captions'}
+          aria-pressed={captionsEnabled}
+          title={captionsEnabled ? 'Captions On' : 'Captions Off'}
+          style={{
+            backgroundColor: captionsEnabled ? '#A95768' : 'transparent',
+            border: captionsEnabled ? '1px solid #A95768' : '1px solid #3F3F46',
+            borderRadius: '6px',
+            color: '#FFFFFF',
+            cursor: isReady ? 'pointer' : 'default',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.25rem',
+            padding: '0.2rem 0.45rem',
+            fontSize: '0.72rem',
+            fontWeight: 600
+          }}
+        >
+          <Captions size={15} />
+          <span>CC</span>
+        </button>
 
         <button
           type="button"
