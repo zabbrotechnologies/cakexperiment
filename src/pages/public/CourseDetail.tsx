@@ -7,6 +7,8 @@ import { Course, Review } from '../../types';
 import { CreamFlowNav, TabType } from '../../components/course/CreamFlowNav';
 import { CourseReviewForm } from '../../components/course/CourseReviewForm';
 import chefAnishaImg from '../../assets/chef-anisha.jpg';
+import { CustomYouTubePlayer } from '../../components/course/CustomYouTubePlayer';
+import { extractYouTubeVideoId } from '../../utils/youtubeDirectUpload';
 import {
   Star,
   Clock,
@@ -47,32 +49,23 @@ export const CourseDetail: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [purchaseSuccess, setPurchaseSuccess] = useState(false);
 
-  const resolvePreviewStreamUrl = (rawUrl?: string, lessonId?: string, driveFileId?: string): string => {
-    const base =
-      (rawUrl && rawUrl.trim()) ||
-      (driveFileId && lessonId ? `/api/videos/stream/${lessonId}` : '');
-    if (!base) return '';
-    if (base.startsWith('/api/videos/stream/')) {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('cakexperiment_auth_token') : null;
-      if (token && !base.includes('token=')) {
-        const sep = base.includes('?') ? '&' : '?';
-        return `${base}${sep}token=${encodeURIComponent(token)}`;
-      }
+  const resolvePreviewStreamUrl = (rawUrl?: string, youtubeVideoId?: string): string => {
+    if (youtubeVideoId && youtubeVideoId.trim()) {
+      return `https://www.youtube.com/embed/${youtubeVideoId.trim()}`;
     }
-    return base;
+    return (rawUrl && rawUrl.trim()) || '';
   };
 
   const firstPreviewLesson = useMemo(() => {
     const all = (course?.modules || []).flatMap(m => m.lessons || []);
-    return all.find(l => l.isPreview && (l.videoReference || (l as any).driveFileId)) || null;
+    return all.find(l => l.isPreview && (l.videoReference || (l as any).youtubeVideoId || (l as any).youtube_video_id)) || null;
   }, [course]);
 
   const heroPreviewUrl = useMemo(() => {
     if (firstPreviewLesson) {
       const url = resolvePreviewStreamUrl(
         firstPreviewLesson.videoReference,
-        firstPreviewLesson.id,
-        (firstPreviewLesson as any).driveFileId
+        (firstPreviewLesson as any).youtubeVideoId || (firstPreviewLesson as any).youtube_video_id
       );
       if (url) return url;
     }
@@ -856,8 +849,7 @@ export const CourseDetail: React.FC = () => {
                                     setPreviewVideoUrl(
                                       resolvePreviewStreamUrl(
                                         lesson.videoReference,
-                                        lesson.id,
-                                        (lesson as any).driveFileId
+                                        (lesson as any).youtubeVideoId || (lesson as any).youtube_video_id
                                       ) || course.previewMedia
                                     )
                                   }
@@ -1545,18 +1537,26 @@ export const CourseDetail: React.FC = () => {
               </button>
             </div>
             <div style={{ position: 'relative', paddingTop: '56.25%', backgroundColor: '#000' }}>
-              <video
-                key={previewVideoUrl}
-                controls
-                controlsList="nodownload"
-                disablePictureInPicture
-                onContextMenu={(e) => e.preventDefault()}
-                autoPlay
-                playsInline
-                preload="metadata"
-                src={previewVideoUrl}
-                style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'contain' }}
-              />
+              {(() => {
+                const ytId = extractYouTubeVideoId(previewVideoUrl);
+                if (ytId) {
+                  return <CustomYouTubePlayer key={ytId} videoId={ytId} title={course.title} />;
+                }
+                return (
+                  <video
+                    key={previewVideoUrl}
+                    controls
+                    controlsList="nodownload"
+                    disablePictureInPicture
+                    onContextMenu={(e) => e.preventDefault()}
+                    autoPlay
+                    playsInline
+                    preload="metadata"
+                    src={previewVideoUrl}
+                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'contain' }}
+                  />
+                );
+              })()}
             </div>
           </div>
         </div>,

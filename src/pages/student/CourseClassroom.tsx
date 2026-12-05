@@ -21,6 +21,8 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { CertificateModal } from '../../components/course/CertificateModal';
+import { CustomYouTubePlayer } from '../../components/course/CustomYouTubePlayer';
+import { extractYouTubeVideoId } from '../../utils/youtubeDirectUpload';
 
 export const CourseClassroom: React.FC = () => {
   const { courseId } = useParams<{ courseId: string }>();
@@ -78,9 +80,9 @@ export const CourseClassroom: React.FC = () => {
                 videoReference:
                   l.videoReference ||
                   l.video_reference ||
-                  (l.driveFileId || l.drive_file_id
-                    ? `/api/videos/stream/${l.id}`
-                    : 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4'),
+                  (l.youtubeVideoId || l.youtube_video_id
+                    ? `https://www.youtube.com/embed/${l.youtubeVideoId || l.youtube_video_id}`
+                    : ''),
                 isPreview: l.isPreview !== undefined ? l.isPreview : Boolean(l.is_preview)
               }))
             }))
@@ -343,32 +345,59 @@ export const CourseClassroom: React.FC = () => {
                 border: '1px solid var(--border-subtle)'
               }}
             >
-              <video
-                key={`${activeLesson.id}-${activeLesson.videoReference || (activeLesson as any).video_reference || ''}-${(activeLesson as any).driveFileId || (activeLesson as any).drive_file_id || ''}`}
-                controls
-                controlsList="nodownload"
-                disablePictureInPicture
-                onContextMenu={(e) => e.preventDefault()}
-                autoPlay
-                poster={course.thumbnail || (course as any).image}
-                src={(() => {
-                  const token = localStorage.getItem('cakexperiment_auth_token');
-                  const raw = activeLesson.videoReference || (activeLesson as any).video_reference || ((activeLesson as any).driveFileId || (activeLesson as any).drive_file_id ? `/api/videos/stream/${activeLesson.id}` : '');
-                  if (raw && raw.startsWith('/api/videos/stream/') && token && !raw.includes('token=')) {
-                    const sep = raw.includes('?') ? '&' : '?';
-                    return `${raw}${sep}token=${encodeURIComponent(token)}`;
-                  }
-                  return raw || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
-                })()}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain'
-                }}
-              />
+              {(() => {
+                const rawRef = activeLesson.videoReference || (activeLesson as any).video_reference || '';
+                const ytId =
+                  (activeLesson as any).youtubeVideoId ||
+                  (activeLesson as any).youtube_video_id ||
+                  extractYouTubeVideoId(rawRef);
+
+                if (ytId) {
+                  return <CustomYouTubePlayer key={`${activeLesson.id}-${ytId}`} videoId={ytId} title={activeLesson.title} />;
+                }
+
+                if (rawRef && !rawRef.startsWith('/api/videos/stream/')) {
+                  return (
+                    <video
+                      key={`${activeLesson.id}-${rawRef}`}
+                      controls
+                      controlsList="nodownload"
+                      disablePictureInPicture
+                      onContextMenu={(e) => e.preventDefault()}
+                      autoPlay
+                      poster={course.thumbnail || (course as any).image}
+                      src={rawRef}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'contain'
+                      }}
+                    />
+                  );
+                }
+
+                return (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#E5E7EB',
+                      fontSize: '0.95rem',
+                      padding: '1.5rem',
+                      textAlign: 'center'
+                    }}
+                  >
+                    Video for this lesson is being prepared. Please check back shortly.
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Lesson Title & Completion Controls */}

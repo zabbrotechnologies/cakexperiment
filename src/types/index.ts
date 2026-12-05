@@ -45,6 +45,11 @@ export interface Lesson {
   order: number;
   resources?: ResourceAttachment[];
   driveFileId?: string;
+  videoProvider?: 'youtube';
+  youtubeVideoId?: string;
+  youtubePrivacyStatus?: string;
+  youtubeProcessingStatus?: string;
+  videoStatus?: string;
   videoFilename?: string;
   videoSize?: number;
   videoUploadedAt?: string;

@@ -2,7 +2,9 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { storageService } from '../../services/storage';
 import { Course, Module, Lesson } from '../../types';
-import { VideoUploader } from '../../components/admin/VideoUploader';
+import { LessonVideoUploadButton } from '../../components/admin/LessonVideoUploadButton';
+import { CustomYouTubePlayer } from '../../components/course/CustomYouTubePlayer';
+import { extractYouTubeVideoId } from '../../utils/youtubeDirectUpload';
 import { computeTotalCourseDuration, parseDurationToSeconds } from '../../utils/videoDuration';
 import {
   Video,
@@ -2248,22 +2250,36 @@ export const AdminVideos: React.FC = () => {
                 backgroundColor: '#1A0E12'
               }}
             >
-              {previewLessonModal.lesson.videoReference &&
-              previewLessonModal.lesson.videoReference.trim().length > 0 ? (
-                <video
-                  controls
-                  autoPlay
-                  src={previewLessonModal.lesson.videoReference}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'contain'
-                  }}
-                />
-              ) : (
+              {(() => {
+                const rawRef = previewLessonModal.lesson.videoReference || '';
+                const ytId =
+                  (previewLessonModal.lesson as any).youtubeVideoId ||
+                  (previewLessonModal.lesson as any).youtube_video_id ||
+                  extractYouTubeVideoId(rawRef);
+
+                if (ytId) {
+                  return <CustomYouTubePlayer videoId={ytId} title={previewLessonModal.lesson.title} />;
+                }
+                if (rawRef.trim().length > 0 && !rawRef.startsWith('/api/videos/stream/')) {
+                  return (
+                    <video
+                      controls
+                      autoPlay
+                      src={rawRef}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'contain'
+                      }}
+                    />
+                  );
+                }
+                return null;
+              })()}
+              {!previewLessonModal.lesson.videoReference && !(previewLessonModal.lesson as any).youtubeVideoId && (
                 <div
                   style={{
                     position: 'absolute',
@@ -2547,32 +2563,36 @@ export const AdminVideos: React.FC = () => {
                 {/* Video Upload & Stream Reference */}
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.45rem', color: 'var(--color-plum)' }}>
-                    Video Storage (Private Google Drive) *
+                    YouTube Lesson Video (Direct Upload or Unlisted Link) *
                   </label>
 
-                  <VideoUploader
-                    lessonId={lessonFormModal.lessonId || ''}
+                  <LessonVideoUploadButton
+                    lessonId={lessonFormModal.lessonId || `les-${Date.now()}`}
+                    lessonTitle={formData.title || 'Lesson Video'}
                     courseId={formData.courseId}
-                    moduleId={formData.moduleId}
                     currentVideoReference={formData.videoReference}
-                    onDurationDetected={(formattedDuration) => {
-                      setFormData(prev => ({ ...prev, duration: formattedDuration }));
-                    }}
-                    onVideoUploaded={(streamUrl, filename, sizeBytes, durationFormatted, _durationSeconds, driveFileId) => {
+                    youtubeVideoId={(formData as any).youtubeVideoId}
+                    videoFilename={formData.videoFilename}
+                    videoSize={formData.videoSize}
+                    onVideoUploaded={(payload) => {
                       setFormData(prev => ({
                         ...prev,
-                        videoReference: streamUrl,
-                        driveFileId: driveFileId || prev.driveFileId,
-                        videoFilename: filename,
-                        videoSize: sizeBytes,
-                        ...(durationFormatted ? { duration: durationFormatted } : {})
+                        videoReference: payload.videoReference,
+                        videoProvider: payload.videoProvider,
+                        youtubeVideoId: payload.youtubeVideoId,
+                        youtubePrivacyStatus: payload.youtubePrivacyStatus,
+                        youtubeProcessingStatus: payload.youtubeProcessingStatus,
+                        videoStatus: payload.videoStatus,
+                        ...(payload.filename ? { videoFilename: payload.filename } : {}),
+                        ...(payload.sizeBytes ? { videoSize: payload.sizeBytes } : {}),
+                        ...(payload.durationFormatted ? { duration: payload.durationFormatted } : {})
                       }));
                     }}
                     onVideoRemoved={() => {
                       setFormData(prev => ({
                         ...prev,
                         videoReference: '',
-                        driveFileId: undefined,
+                        youtubeVideoId: undefined,
                         videoFilename: undefined,
                         videoSize: undefined
                       }));
@@ -2582,11 +2602,11 @@ export const AdminVideos: React.FC = () => {
                   <div style={{ marginTop: '0.75rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
                       <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                        Stream Endpoint / Fallback Reference:
+                        YouTube Embed URL:
                       </span>
                       {formData.videoReference && (
                         <span style={{ fontSize: '0.74rem', color: '#2E7D32', fontWeight: 600 }}>
-                          ✓ Ready for player stream
+                          ✓ Ready for Custom YouTube Player
                         </span>
                       )}
                     </div>
@@ -2594,7 +2614,7 @@ export const AdminVideos: React.FC = () => {
                       type="text"
                       value={formData.videoReference}
                       onChange={e => setFormData(prev => ({ ...prev, videoReference: e.target.value }))}
-                      placeholder="/api/videos/stream/les-xxx or external video URL"
+                      placeholder="https://www.youtube.com/embed/VIDEO_ID"
                       className="input-field"
                       style={{ fontSize: '0.82rem', padding: '0.5rem 0.75rem', fontFamily: 'monospace' }}
                     />

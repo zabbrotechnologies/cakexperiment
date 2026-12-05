@@ -89,7 +89,6 @@ export const AdminCourseEdit: React.FC = () => {
   // Tab 3: Curriculum State
   const [modules, setModules] = useState<Module[]>([]);
   const [courseDbId, setCourseDbId] = useState<string>('');
-  const replacedDriveIdsRef = useRef<string[]>([]);
 
   const [isSaving, setIsSaving] = useState(false);
 
@@ -685,8 +684,7 @@ export const AdminCourseEdit: React.FC = () => {
           modulesCount: modules.length,
           lessonsCount: totalLessonCount,
           learning_outcomes: cleanOutcomes,
-          equipment_needed: cleanEquip,
-          driveIdsToDelete: Array.from(new Set(replacedDriveIdsRef.current))
+          equipment_needed: cleanEquip
         })
       });
 
@@ -694,7 +692,6 @@ export const AdminCourseEdit: React.FC = () => {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || `Server responded with HTTP ${res.status}`);
       }
-      replacedDriveIdsRef.current = [];
       const savedJson = await res.json().catch(() => null);
       if (savedJson?.course) {
         storageService.saveCourse(savedJson.course);
@@ -2066,15 +2063,16 @@ export const AdminCourseEdit: React.FC = () => {
                             key={les.id}
                             style={{
                               display: 'flex',
+                              flexWrap: 'wrap',
                               alignItems: 'center',
-                              gap: '0.75rem',
-                              padding: '0.5rem',
-                              borderRadius: '4px',
+                              gap: '0.65rem',
+                              padding: '0.6rem 0.75rem',
+                              borderRadius: '8px',
                               backgroundColor: 'var(--color-cream)',
                               fontSize: '0.85rem'
                             }}
                           >
-                            <Play size={14} color="var(--color-berry)" />
+                            <Play size={14} color="var(--color-berry)" style={{ flexShrink: 0 }} />
                             <input
                               type="text"
                               value={les.title}
@@ -2084,7 +2082,7 @@ export const AdminCourseEdit: React.FC = () => {
                                 setModules(updated);
                               }}
                               className="input-field"
-                              style={{ flex: 1, padding: '0.35rem 0.6rem', fontSize: '0.85rem', backgroundColor: '#FFF' }}
+                              style={{ flex: '1 1 200px', minWidth: '160px', padding: '0.38rem 0.65rem', fontSize: '0.85rem', backgroundColor: '#FFF' }}
                             />
                             <input
                               type="text"
@@ -2119,39 +2117,17 @@ export const AdminCourseEdit: React.FC = () => {
                             <LessonVideoUploadButton
                               lessonId={les.id}
                               lessonTitle={les.title || `Lesson ${lIdx + 1}`}
+                              courseId={courseDbId || id || 'new'}
+                              courseTitle={title}
                               currentVideoReference={les.videoReference}
-                              currentDuration={les.duration}
-                              driveFileId={(les as any).driveFileId}
-                              videoFilename={(les as any).videoFilename}
-                              videoSize={(les as any).videoSize}
-                              courseId={id || 'new'}
-                              moduleId={mod.id}
-                              onDurationDetected={(formattedDuration, durationSeconds) => {
+                              videoProvider={les.videoProvider}
+                              youtubeVideoId={les.youtubeVideoId}
+                              youtubeProcessingStatus={les.youtubeProcessingStatus}
+                              videoStatus={les.videoStatus}
+                              videoFilename={les.videoFilename}
+                              videoSize={les.videoSize}
+                              onVideoUploaded={(payload) => {
                                 setModules((prev) => {
-                                  const next = prev.map((m, mi) =>
-                                    mi === mIdx
-                                      ? {
-                                          ...m,
-                                          lessons: m.lessons.map((l, li) =>
-                                            li === lIdx
-                                              ? { ...l, duration: formattedDuration, durationSeconds }
-                                              : l
-                                          )
-                                        }
-                                      : m
-                                  );
-                                  const totalStr = computeTotalCourseDuration(next);
-                                  if (totalStr !== '0m') setTotalDuration(totalStr);
-                                  return next;
-                                });
-                              }}
-                              onVideoUploaded={(streamUrl, driveFileId, filename, size, durationFormatted, durationSeconds) => {
-                                setModules((prev) => {
-                                  const prevLesson = prev[mIdx]?.lessons?.[lIdx];
-                                  const prevDriveId = (prevLesson as any)?.driveFileId;
-                                  if (prevDriveId && prevDriveId !== driveFileId) {
-                                    replacedDriveIdsRef.current.push(prevDriveId);
-                                  }
                                   const next = prev.map((m, mi) =>
                                     mi === mIdx
                                       ? {
@@ -2160,13 +2136,17 @@ export const AdminCourseEdit: React.FC = () => {
                                             li === lIdx
                                               ? {
                                                   ...l,
-                                                  videoReference: streamUrl,
-                                                  ...(durationFormatted
-                                                    ? { duration: durationFormatted, durationSeconds }
+                                                  videoReference: payload.videoReference,
+                                                  videoProvider: payload.videoProvider,
+                                                  youtubeVideoId: payload.youtubeVideoId,
+                                                  youtubePrivacyStatus: payload.youtubePrivacyStatus,
+                                                  youtubeProcessingStatus: payload.youtubeProcessingStatus,
+                                                  videoStatus: payload.videoStatus,
+                                                  ...(payload.durationFormatted
+                                                    ? { duration: payload.durationFormatted, durationSeconds: payload.durationSeconds }
                                                     : {}),
-                                                  driveFileId,
-                                                  videoFilename: filename,
-                                                  videoSize: size
+                                                  ...(payload.filename ? { videoFilename: payload.filename } : {}),
+                                                  ...(payload.sizeBytes ? { videoSize: payload.sizeBytes } : {})
                                                 }
                                               : l
                                           )
@@ -2179,12 +2159,8 @@ export const AdminCourseEdit: React.FC = () => {
                                 });
                               }}
                               onVideoRemoved={() => {
-                                setModules((prev) => {
-                                  const prevDriveId = (prev[mIdx]?.lessons?.[lIdx] as any)?.driveFileId;
-                                  if (prevDriveId) {
-                                    replacedDriveIdsRef.current.push(prevDriveId);
-                                  }
-                                  return prev.map((m, mi) =>
+                                setModules((prev) =>
+                                  prev.map((m, mi) =>
                                     mi === mIdx
                                       ? {
                                           ...m,
@@ -2193,7 +2169,11 @@ export const AdminCourseEdit: React.FC = () => {
                                               ? {
                                                   ...l,
                                                   videoReference: '',
-                                                  driveFileId: undefined,
+                                                  videoProvider: undefined,
+                                                  youtubeVideoId: undefined,
+                                                  youtubePrivacyStatus: undefined,
+                                                  youtubeProcessingStatus: undefined,
+                                                  videoStatus: undefined,
                                                   videoFilename: undefined,
                                                   videoSize: undefined
                                                 }
@@ -2201,8 +2181,8 @@ export const AdminCourseEdit: React.FC = () => {
                                           )
                                         }
                                       : m
-                                  );
-                                });
+                                  )
+                                );
                               }}
                             />
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.15rem', flexShrink: 0 }}>

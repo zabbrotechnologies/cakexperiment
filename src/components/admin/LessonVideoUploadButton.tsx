@@ -1,48 +1,73 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { UploadCloud, CheckCircle2, AlertCircle, RefreshCw, Trash2, Film, X, Check } from 'lucide-react';
-import { extractVideoDuration, extractVideoDurationFromUrl } from '../../utils/videoDuration';
+import React, { useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  UploadCloud,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  Trash2,
+  Film,
+  X,
+  Link as LinkIcon
+} from 'lucide-react';
+import { extractVideoDuration } from '../../utils/videoDuration';
+import {
+  startYouTubeDirectUpload,
+  pollYouTubeVideoStatus,
+  extractYouTubeVideoId,
+  YouTubeUploadState
+} from '../../utils/youtubeDirectUpload';
+
+export interface YouTubeLessonVideoPayload {
+  videoReference: string;
+  videoProvider: 'youtube';
+  youtubeVideoId: string;
+  youtubePrivacyStatus: string;
+  youtubeProcessingStatus: string;
+  videoStatus: string;
+  filename?: string;
+  sizeBytes?: number;
+  durationFormatted?: string;
+  durationSeconds?: number;
+}
 
 interface LessonVideoUploadButtonProps {
   lessonId: string;
   lessonTitle: string;
+  courseId?: string;
+  courseTitle?: string;
   currentVideoReference?: string;
-  currentDuration?: string;
-  driveFileId?: string;
+  videoProvider?: string;
+  youtubeVideoId?: string;
+  youtubeProcessingStatus?: string;
+  videoStatus?: string;
   videoFilename?: string;
   videoSize?: number;
-  courseId?: string;
-  moduleId?: string;
-  onVideoUploaded: (
-    streamUrl: string,
-    driveFileId: string,
-    filename: string,
-    sizeBytes: number,
-    durationFormatted?: string,
-    durationSeconds?: number
-  ) => void;
+  onVideoUploaded: (payload: YouTubeLessonVideoPayload) => void;
   onVideoRemoved: () => void;
-  onDurationDetected?: (formattedDuration: string, durationSeconds: number) => void;
   disabled?: boolean;
 }
 
 export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = ({
   lessonId,
   lessonTitle,
+  courseId,
+  courseTitle,
   currentVideoReference,
-  currentDuration,
-  driveFileId,
+  youtubeVideoId,
+  youtubeProcessingStatus,
+  videoStatus,
   videoFilename,
   videoSize,
-  courseId,
-  moduleId,
   onVideoUploaded,
   onVideoRemoved,
-  onDurationDetected,
   disabled
 }) => {
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [mode, setMode] = useState<'upload' | 'paste'>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
+  const [pasteInput, setPasteInput] = useState('');
+  const [uploadState, setUploadState] = useState<YouTubeUploadState | 'idle'>('idle');
   const [progressPercent, setProgressPercent] = useState<number>(0);
   const [uploadedBytes, setUploadedBytes] = useState<number>(0);
   const [currentChunk, setCurrentChunk] = useState<number>(0);
@@ -52,496 +77,253 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const durationPromiseRef = useRef<Promise<{ formatted: string; seconds: number } | null> | null>(null);
-  const probedUrlRef = useRef<string>('');
 
-  // Consider video attached ONLY if a genuine Drive ID exists or genuine stream URL
-  const isRealUploadedVideo = (videoRef?: string, driveId?: string): boolean => {
-    if (driveId && driveId.trim().length > 0) return true;
-    if (!videoRef || !videoRef.trim()) return false;
-    const clean = videoRef.trim();
-    if (
-      clean.includes('commondatastorage.googleapis.com') ||
-      clean.includes('gtv-videos-bucket') ||
-      clean.includes('BigBuckBunny') ||
-      clean.includes('ForBigger') ||
-      clean.includes('ElephantsDream') ||
-      clean.includes('WeAreGoingOnBullrun') ||
-      clean.includes('WhatCarCanYouGet')
-    ) {
-      return false;
-    }
-    return clean.startsWith('/api/videos/stream/') || clean.includes('drive.google.com');
-  };
-
-  const hasExistingVideo = isRealUploadedVideo(currentVideoReference, driveFileId);
-
-  // If an existing video is attached but duration is still a default placeholder, auto-probe its metadata
-  useEffect(() => {
-    if (!hasExistingVideo || !currentVideoReference || !onDurationDetected) return;
-    const dur = (currentDuration || '').trim();
-    const isPlaceholder = !dur || dur === '15:00' || dur === '14:20' || dur === '12:00' || dur === '10:00' || dur === '00:00';
-    if (!isPlaceholder) return;
-    if (probedUrlRef.current === currentVideoReference) return;
-    probedUrlRef.current = currentVideoReference;
-
-    const token = localStorage.getItem('cakexperiment_auth_token');
-    const probeUrl =
-      token && currentVideoReference.startsWith('/api/videos/stream/') && !currentVideoReference.includes('token=')
-        ? `${currentVideoReference}${currentVideoReference.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
-        : currentVideoReference;
-
-    extractVideoDurationFromUrl(probeUrl).then((meta) => {
-      if (meta) {
-        onDurationDetected(meta.formatted, meta.seconds);
-      }
-    });
-  }, [hasExistingVideo, currentVideoReference, currentDuration, onDurationDetected]);
+  const resolvedYoutubeId =
+    youtubeVideoId || extractYouTubeVideoId(currentVideoReference || '') || '';
+  const hasExistingVideo = Boolean(resolvedYoutubeId);
 
   const formatFileSize = (bytes: number): string => {
-    if (!bytes || bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
 
-  const validateFile = (file: File): string | null => {
-    const validExtensions = ['mp4', 'webm', 'mov', 'mkv', 'ogg'];
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    if (!ext || !validExtensions.includes(ext)) {
-      return 'Invalid video format. Allowed formats: MP4, WebM, MOV, MKV.';
-    }
-    // Limit to 15 GB
-    if (file.size > 15 * 1024 * 1024 * 1024) {
-      return 'Video size exceeds 15 GB maximum limit.';
-    }
-    return null;
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      // Reset input so same file can be re-selected if needed
-      e.target.value = '';
-      startUploadFlow(file);
-    }
-  };
-
-  const startUploadFlow = async (file: File) => {
-    setErrorMessage(null);
-    const validationError = validateFile(file);
-    if (validationError) {
-      alert(validationError);
-      return;
-    }
-
-    setSelectedFile(file);
-    const metaPromise = extractVideoDuration(file).then((meta) => {
-      if (meta && onDurationDetected) {
-        onDurationDetected(meta.formatted, meta.seconds);
-      }
-      return meta;
-    });
-    durationPromiseRef.current = metaPromise;
-    setUploadModalOpen(true);
-    setUploadStatus('uploading');
+  const resetModalState = () => {
+    setSelectedFile(null);
+    setPasteInput('');
+    setUploadState('idle');
     setProgressPercent(0);
     setUploadedBytes(0);
+    setCurrentChunk(0);
+    setTotalChunks(0);
+    setErrorMessage(null);
+  };
+
+  const openModal = (initialMode: 'upload' | 'paste' = 'upload') => {
+    resetModalState();
+    setMode(initialMode);
+    setModalOpen(true);
+  };
+
+  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setSelectedFile(file);
+    setErrorMessage(null);
+    setUploadState('idle');
+    durationPromiseRef.current = extractVideoDuration(file).catch(() => null);
+  };
+
+  const handleStartDirectUpload = async () => {
+    if (!selectedFile) return;
 
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
-
-    const token = localStorage.getItem('cakexperiment_auth_token');
-    const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-
-    const retryAsync = async <T,>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> => {
-      let lastErr: any;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        if (abortController.signal.aborted) throw new Error('Upload cancelled by user.');
-        try {
-          return await fn();
-        } catch (err: any) {
-          lastErr = err;
-          if (abortController.signal.aborted || attempt === maxAttempts) throw err;
-          await new Promise(r => setTimeout(r, 600 * attempt));
-        }
-      }
-      throw lastErr;
-    };
+    setErrorMessage(null);
+    setProgressPercent(0);
+    setUploadedBytes(0);
 
     try {
-      // Step 1: Initiate resumable upload session
-      const initRes = await fetch('/api/admin/videos/initiate-upload', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders
-        },
-        body: JSON.stringify({
-          filename: file.name,
-          fileSize: file.size,
-          mimeType: file.type || 'video/mp4',
-          lessonId,
-          courseId: courseId || 'temp',
-          moduleId: moduleId || 'temp',
-          deferLessonUpdate: true
-        }),
-        signal: abortController.signal
+      const result = await startYouTubeDirectUpload({
+        file: selectedFile,
+        lessonId,
+        courseId,
+        lessonTitle,
+        courseTitle,
+        signal: abortController.signal,
+        onProgress: (p) => {
+          setUploadState(p.state);
+          setProgressPercent(p.percent);
+          setUploadedBytes(p.uploadedBytes);
+          setCurrentChunk(p.currentChunk);
+          setTotalChunks(p.totalChunks);
+        }
       });
 
-      if (!initRes.ok) {
-        const errorData = await initRes.json().catch(() => ({}));
-        throw new Error(errorData.error || `Upload session initiation failed (${initRes.status})`);
-      }
+      let finalProcessing = result.processingStatus;
+      let finalVideoStatus = result.videoStatus;
 
-      const { uploadSessionId, resumableUrl } = await initRes.json();
-      if (!uploadSessionId) {
-        throw new Error('Server did not return an upload session token.');
-      }
-
-      let finalStreamUrl = '';
-      let finalDriveFileId = '';
-      let usedDirectUpload = Boolean(resumableUrl);
-      let activeSessionId = uploadSessionId;
-
-      // Step 2A: Fast Direct Browser -> Google Drive Upload (8 MB chunks, bypasses Vercel 10s/4.5MB limits)
-      if (usedDirectUpload && resumableUrl) {
-        const directChunkSize = 8 * 1024 * 1024;
-        const directChunks = Math.ceil(file.size / directChunkSize);
-        setTotalChunks(directChunks);
-        setCurrentChunk(0);
-
-        let directBytesSent = 0;
-        try {
-          for (let i = 0; i < directChunks; i++) {
-            if (abortController.signal.aborted) {
-              throw new Error('Upload cancelled by user.');
+      // Poll YouTube processing status briefly if still processing
+      if (finalProcessing === 'processing') {
+        setUploadState('Processing video');
+        for (let attempt = 0; attempt < 18; attempt++) {
+          if (abortController.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, 3000));
+          try {
+            const st = await pollYouTubeVideoStatus(result.videoId, lessonId, abortController.signal);
+            finalProcessing = st.processingStatus;
+            finalVideoStatus = st.videoStatus;
+            if (st.processingStatus === 'succeeded' || st.processingStatus === 'failed') {
+              break;
             }
-            const start = i * directChunkSize;
-            const end = Math.min(start + directChunkSize, file.size);
-            const chunkBlob = file.slice(start, end);
-            setCurrentChunk(i + 1);
-
-            const driveRes = await retryAsync(async () => {
-              const chunkTimeoutCtrl = new AbortController();
-              const onParentAbort = () => chunkTimeoutCtrl.abort();
-              abortController.signal.addEventListener('abort', onParentAbort, { once: true });
-              // Fail fast (10s on first chunk, 45s on subsequent) so stalled CORS/sockets never hang at 0%
-              const timer = setTimeout(() => chunkTimeoutCtrl.abort(), i === 0 ? 10000 : 45000);
-              try {
-                const r = await fetch(resumableUrl, {
-                  method: 'PUT',
-                  headers: {
-                    'Content-Range': `bytes ${start}-${end - 1}/${file.size}`
-                  },
-                  body: chunkBlob,
-                  signal: chunkTimeoutCtrl.signal
-                });
-                // Google Drive returns 308 while in progress, 200/201 when complete
-                if (r.status !== 308 && r.status !== 200 && r.status !== 201) {
-                  throw new Error(`Direct upload status ${r.status}`);
-                }
-                return r;
-              } finally {
-                clearTimeout(timer);
-                abortController.signal.removeEventListener('abort', onParentAbort);
-              }
-            }, i === 0 ? 1 : 3);
-
-            directBytesSent = end;
-            setUploadedBytes(end);
-            setProgressPercent(Math.round((end / file.size) * 100));
-
-            if (driveRes.status === 200 || driveRes.status === 201) {
-              const driveData = await driveRes.json();
-              const completeRes = await fetch('/api/admin/videos/complete-upload', {
-                method: 'POST',
-                credentials: 'include',
-                headers: {
-                  'Content-Type': 'application/json',
-                  ...authHeaders
-                },
-                body: JSON.stringify({
-                  sessionId: activeSessionId,
-                  driveFileId: driveData.id
-                }),
-                signal: abortController.signal
-              });
-              if (!completeRes.ok) {
-                const completeErr = await completeRes.json().catch(() => ({}));
-                throw new Error(completeErr.error || 'Failed to finalize uploaded video.');
-              }
-              const completeJson = await completeRes.json();
-              finalStreamUrl = completeJson.streamUrl || '';
-              finalDriveFileId = completeJson.driveFileId || driveData.id || '';
-            }
-          }
-        } catch (directErr: any) {
-          if (abortController.signal.aborted) throw directErr;
-          console.warn('Direct Google Drive upload unavailable, falling back to chunked proxy:', directErr?.message);
-          usedDirectUpload = false;
-          // If partial bytes were already sent to the direct session, initiate a clean session for proxy fallback
-          if (directBytesSent > 0) {
-            setUploadedBytes(0);
-            setProgressPercent(0);
-            const reInitRes = await fetch('/api/admin/videos/initiate-upload', {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/json', ...authHeaders },
-              body: JSON.stringify({
-                filename: file.name,
-                fileSize: file.size,
-                mimeType: file.type || 'video/mp4',
-                lessonId,
-                courseId: courseId || 'temp',
-                moduleId: moduleId || 'temp',
-                deferLessonUpdate: true
-              }),
-              signal: abortController.signal
-            });
-            if (!reInitRes.ok) {
-              throw new Error('Could not re-initiate fallback upload session.');
-            }
-            const reInitData = await reInitRes.json();
-            activeSessionId = reInitData.uploadSessionId;
+          } catch {
+            // Ignore transient polling error
           }
         }
       }
 
-      // Step 2B: Reliable Fallback via Backend Proxy (1.5 MB chunks with automatic retries)
-      if (!usedDirectUpload) {
-        const proxyChunkSize = 1536 * 1024; // 1.5 MB (6 x 256 KB, well under Vercel 4.5MB & 10s timeout)
-        const proxyChunks = Math.ceil(file.size / proxyChunkSize);
-        setTotalChunks(proxyChunks);
-        setCurrentChunk(0);
-
-        for (let i = 0; i < proxyChunks; i++) {
-          if (abortController.signal.aborted) {
-            throw new Error('Upload cancelled by user.');
-          }
-
-          const start = i * proxyChunkSize;
-          const end = Math.min(start + proxyChunkSize, file.size);
-          const chunkBlob = file.slice(start, end);
-
-          setCurrentChunk(i + 1);
-
-          const chunkResult = await retryAsync(async () => {
-            const chunkTimeoutCtrl = new AbortController();
-            const onParentAbort = () => chunkTimeoutCtrl.abort();
-            abortController.signal.addEventListener('abort', onParentAbort, { once: true });
-            const timer = setTimeout(() => chunkTimeoutCtrl.abort(), 25000);
-            try {
-              const chunkRes = await fetch(
-                `/api/admin/videos/upload-chunk?sessionId=${encodeURIComponent(activeSessionId)}&start=${start}&end=${end}&total=${file.size}`,
-                {
-                  method: 'POST',
-                  credentials: 'include',
-                  headers: {
-                    'Content-Type': 'application/octet-stream',
-                    ...authHeaders
-                  },
-                  body: chunkBlob,
-                  signal: chunkTimeoutCtrl.signal
-                }
-              );
-
-              if (!chunkRes.ok) {
-                const chunkErr = await chunkRes.json().catch(() => ({}));
-                throw new Error(chunkErr.error || `Chunk ${i + 1}/${proxyChunks} upload failed.`);
-              }
-              return chunkRes.json();
-            } finally {
-              clearTimeout(timer);
-              abortController.signal.removeEventListener('abort', onParentAbort);
-            }
-          });
-
-          setUploadedBytes(end);
-          setProgressPercent(Math.round((end / file.size) * 100));
-
-          if (chunkResult.success && chunkResult.streamUrl) {
-            finalStreamUrl = chunkResult.streamUrl;
-            finalDriveFileId = chunkResult.driveFileId || '';
-          }
-        }
+      if (finalProcessing === 'succeeded') {
+        setUploadState('Ready to play');
       }
 
-      const streamUrl = finalStreamUrl || `/api/videos/stream/${lessonId}`;
       const detectedMeta = durationPromiseRef.current ? await durationPromiseRef.current : null;
-      setUploadStatus('success');
-      setProgressPercent(100);
 
-      // Associate with lesson state (including auto-detected duration)
-      onVideoUploaded(
-        streamUrl,
-        finalDriveFileId,
-        file.name,
-        file.size,
-        detectedMeta?.formatted,
-        detectedMeta?.seconds
-      );
+      onVideoUploaded({
+        videoReference: result.embedUrl,
+        videoProvider: 'youtube',
+        youtubeVideoId: result.videoId,
+        youtubePrivacyStatus: result.privacyStatus || 'unlisted',
+        youtubeProcessingStatus: finalProcessing,
+        videoStatus: finalVideoStatus,
+        filename: selectedFile.name,
+        sizeBytes: selectedFile.size,
+        durationFormatted: detectedMeta?.formatted,
+        durationSeconds: detectedMeta?.seconds
+      });
 
-      // Automatically close modal after brief checkmark
-      setTimeout(() => {
-        setUploadModalOpen(false);
-        setUploadStatus('idle');
-        setSelectedFile(null);
-      }, 1500);
-
+      setModalOpen(false);
     } catch (err: any) {
-      if (err.name === 'AbortError' || err.message?.includes('cancelled')) {
-        setUploadStatus('idle');
-        setUploadModalOpen(false);
+      if (abortController.signal.aborted || err?.message === 'Upload cancelled by user.') {
+        setUploadState('idle');
+        setErrorMessage('Upload cancelled. Your previous lesson video was preserved.');
       } else {
-        console.error('Video upload error:', err);
-        setUploadStatus('error');
-        setErrorMessage(err.message || 'Video upload failed. Please ensure Google Drive is authorized.');
+        setUploadState('Failed');
+        setErrorMessage(err?.message || 'YouTube upload failed. Your previous lesson video was preserved.');
       }
     } finally {
       abortControllerRef.current = null;
     }
   };
 
+  const handleAttachPastedLink = () => {
+    const vid = extractYouTubeVideoId(pasteInput);
+    if (!vid) {
+      setErrorMessage('Please enter a valid YouTube Unlisted URL (youtu.be/..., youtube.com/watch?v=..., youtube.com/embed/...) or 11-character video ID.');
+      return;
+    }
+
+    onVideoUploaded({
+      videoReference: `https://www.youtube.com/embed/${vid}`,
+      videoProvider: 'youtube',
+      youtubeVideoId: vid,
+      youtubePrivacyStatus: 'unlisted',
+      youtubeProcessingStatus: 'succeeded',
+      videoStatus: 'ready'
+    });
+    setModalOpen(false);
+  };
+
   const handleCancelUpload = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
-    }
-    setUploadModalOpen(false);
-    setUploadStatus('idle');
-    setSelectedFile(null);
-  };
-
-  const handleTriggerUpload = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleRemove = () => {
-    if (confirm(`Remove the attached video from "${lessonTitle}"?`)) {
-      onVideoRemoved();
+    } else {
+      setModalOpen(false);
     }
   };
+
+  const isUploading =
+    uploadState === 'Preparing upload' ||
+    uploadState === 'Uploading' ||
+    uploadState === 'Upload interrupted' ||
+    uploadState === 'Resuming upload' ||
+    uploadState === 'Upload completed' ||
+    uploadState === 'Processing video';
+
+  const statusLabel =
+    videoStatus === 'ready' || youtubeProcessingStatus === 'succeeded'
+      ? `YouTube Ready (${resolvedYoutubeId})`
+      : videoStatus === 'processing' || youtubeProcessingStatus === 'processing'
+      ? `Processing (${resolvedYoutubeId})`
+      : `YouTube (${resolvedYoutubeId})`;
 
   return (
-    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-      {/* Hidden native file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.webm,.mov,.mkv"
-        style={{ display: 'none' }}
-        onChange={handleFileChange}
-        disabled={disabled || uploadStatus === 'uploading'}
-      />
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+        {hasExistingVideo ? (
+          <>
+            <span
+              title={videoFilename ? `${videoFilename}${videoSize ? ` • ${formatFileSize(videoSize)}` : ''}` : resolvedYoutubeId}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                padding: '0.3rem 0.65rem',
+                borderRadius: '999px',
+                backgroundColor: videoStatus === 'processing' ? '#FFF8E1' : '#E8F5E9',
+                color: videoStatus === 'processing' ? '#E65100' : '#2E7D32',
+                border: videoStatus === 'processing' ? '1px solid #FFE082' : '1px solid #C8E6C9',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <CheckCircle2 size={13} />
+              <span>{statusLabel}</span>
+            </span>
 
-      {/* Upload Video Button or Attached Video Actions */}
-      {hasExistingVideo ? (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-          {/* Status Badge */}
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.3rem',
-              padding: '0.28rem 0.55rem',
-              fontSize: '0.74rem',
-              fontWeight: 600,
-              borderRadius: '6px',
-              backgroundColor: '#E8F5E9',
-              color: '#2E7D32',
-              border: '1px solid #C8E6C9',
-              whiteSpace: 'nowrap'
-            }}
-            title={videoFilename ? `${videoFilename}${videoSize ? ` (${formatFileSize(videoSize)})` : ''}` : 'Google Drive video attached'}
-          >
-            <CheckCircle2 size={13} color="#2E7D32" />
-            <span>Video Ready</span>
-          </span>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => openModal('upload')}
+              className="btn btn-secondary btn-sm"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.76rem', padding: '0.28rem 0.6rem' }}
+            >
+              <RefreshCw size={12} /> Replace
+            </button>
 
-          {/* Direct Replace Video Button */}
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onVideoRemoved}
+              title="Remove video from lesson"
+              style={{
+                background: '#FFF5F5',
+                border: '1px solid #FFCDD2',
+                color: '#D32F2F',
+                borderRadius: '6px',
+                padding: '0.3rem 0.45rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center'
+              }}
+            >
+              <Trash2 size={13} />
+            </button>
+          </>
+        ) : (
           <button
             type="button"
-            onClick={handleTriggerUpload}
             disabled={disabled}
-            title="Upload a new video to replace current video"
+            onClick={() => openModal('upload')}
+            className="btn btn-secondary btn-sm"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '0.25rem',
-              padding: '0.28rem 0.45rem',
-              fontSize: '0.72rem',
-              fontWeight: 500,
-              borderRadius: '6px',
-              backgroundColor: '#FFFFFF',
-              color: 'var(--text-muted)',
-              border: '1px solid var(--border-subtle)',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap'
+              gap: '0.35rem',
+              fontSize: '0.78rem',
+              padding: '0.32rem 0.7rem',
+              borderColor: 'var(--color-berry)',
+              color: 'var(--color-berry)'
             }}
           >
-            <RefreshCw size={11} />
-            <span>Replace</span>
+            <UploadCloud size={14} /> Add YouTube Video
           </button>
+        )}
+      </div>
 
-          {/* Direct Remove Video Button */}
-          <button
-            type="button"
-            onClick={handleRemove}
-            disabled={disabled}
-            title="Remove attached video from lesson"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '0.28rem 0.4rem',
-              fontSize: '0.72rem',
-              borderRadius: '6px',
-              backgroundColor: '#FFFFFF',
-              color: '#D32F2F',
-              border: '1px solid #FFCDD2',
-              cursor: 'pointer'
-            }}
-          >
-            <Trash2 size={12} />
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={handleTriggerUpload}
-          disabled={disabled}
-          title="Upload video from PC to Google Drive"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.35rem',
-            padding: '0.3rem 0.7rem',
-            fontSize: '0.75rem',
-            fontWeight: 600,
-            borderRadius: '6px',
-            backgroundColor: '#FFFFFF',
-            color: 'var(--color-berry)',
-            border: '1px solid rgba(139, 58, 74, 0.35)',
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-            boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          <UploadCloud size={13} />
-          <span>Upload Video</span>
-        </button>
-      )}
-
-      {/* Progress / Uploading Modal */}
-      {uploadModalOpen && (
+      {modalOpen && createPortal(
         <div
+          className="modal-overlay"
+          onClick={() => !isUploading && setModalOpen(false)}
           style={{
             position: 'fixed',
             inset: 0,
+            backgroundColor: 'rgba(40, 18, 26, 0.55)',
+            backdropFilter: 'blur(4px)',
             zIndex: 9999,
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            backdropFilter: 'blur(3px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -549,189 +331,238 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
           }}
         >
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
               backgroundColor: '#FFFFFF',
-              borderRadius: '14px',
-              maxWidth: '480px',
+              borderRadius: '18px',
               width: '100%',
+              maxWidth: '520px',
               padding: '1.75rem',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
-              border: '1px solid var(--border-subtle)'
+              boxShadow: '0 24px 60px rgba(40, 18, 26, 0.25)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1.15rem'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--color-plum)', fontWeight: 600 }}>
-                  {uploadStatus === 'success'
-                    ? 'Upload Complete'
-                    : uploadStatus === 'error'
-                    ? 'Upload Failed'
-                    : 'Uploading Video to Google Drive'}
+                <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--color-plum)', fontWeight: 700 }}>
+                  Attach YouTube Lesson Video
                 </h3>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                  Lesson: {lessonTitle}
-                </div>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                  Lesson: <strong>{lessonTitle}</strong>
+                </p>
               </div>
-              {uploadStatus !== 'uploading' && (
+              {!isUploading && (
                 <button
                   type="button"
-                  onClick={() => setUploadModalOpen(false)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                  onClick={() => setModalOpen(false)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '0.2rem' }}
                 >
                   <X size={18} />
                 </button>
               )}
             </div>
 
-            {selectedFile && (
-              <div
+            {/* Mode Switcher */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', backgroundColor: 'var(--color-cream)', padding: '0.35rem', borderRadius: '10px' }}>
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => { setMode('upload'); setErrorMessage(null); }}
                 style={{
+                  padding: '0.55rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  cursor: isUploading ? 'not-allowed' : 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.84rem',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.75rem',
-                  padding: '0.75rem',
-                  backgroundColor: 'var(--color-cream)',
-                  borderRadius: '8px',
-                  marginBottom: '1.25rem'
+                  justifyContent: 'center',
+                  gap: '0.4rem',
+                  backgroundColor: mode === 'upload' ? 'var(--color-berry)' : 'transparent',
+                  color: mode === 'upload' ? '#FFFFFF' : 'var(--color-plum)'
                 }}
               >
-                <Film size={24} color="var(--color-berry)" style={{ flexShrink: 0 }} />
-                <div style={{ overflow: 'hidden', flex: 1 }}>
-                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-plum)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                    {selectedFile.name}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {formatFileSize(selectedFile.size)} • Resumable Google Drive Storage
-                  </div>
-                </div>
+                <UploadCloud size={15} /> Direct Upload
+              </button>
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => { setMode('paste'); setErrorMessage(null); }}
+                style={{
+                  padding: '0.55rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  cursor: isUploading ? 'not-allowed' : 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.84rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.4rem',
+                  backgroundColor: mode === 'paste' ? 'var(--color-berry)' : 'transparent',
+                  color: mode === 'paste' ? '#FFFFFF' : 'var(--color-plum)'
+                }}
+              >
+                <LinkIcon size={15} /> Paste YouTube Link
+              </button>
+            </div>
+
+            {errorMessage && (
+              <div style={{ backgroundColor: '#FFEBEE', color: '#C62828', border: '1px solid #FFCDD2', padding: '0.75rem 1rem', borderRadius: '10px', fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                <span>{errorMessage}</span>
               </div>
             )}
 
-            {/* Uploading progress view */}
-            {uploadStatus === 'uploading' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ width: '100%', height: '10px', backgroundColor: '#E0D6D2', borderRadius: '5px', overflow: 'hidden' }}>
+            {mode === 'upload' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.mov,.webm,.mkv"
+                  style={{ display: 'none' }}
+                  onChange={handleFileSelected}
+                />
+
+                {!selectedFile ? (
                   <div
+                    onClick={() => !isUploading && fileInputRef.current?.click()}
                     style={{
-                      width: `${progressPercent}%`,
-                      height: '100%',
-                      backgroundColor: 'var(--color-berry)',
-                      transition: 'width 0.25s ease-out'
+                      border: '1.5px dashed rgba(163, 61, 89, 0.35)',
+                      borderRadius: '12px',
+                      padding: '2rem 1.25rem',
+                      textAlign: 'center',
+                      backgroundColor: 'var(--color-cream)',
+                      cursor: 'pointer'
                     }}
-                  />
-                </div>
+                  >
+                    <Film size={28} color="var(--color-berry)" style={{ marginBottom: '0.5rem' }} />
+                    <div style={{ fontWeight: 600, color: 'var(--color-plum)', fontSize: '0.95rem' }}>
+                      Choose Video File to Upload to YouTube (Unlisted)
+                    </div>
+                    <p style={{ margin: '0.3rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      MP4, MOV, WebM, or MKV • Uploads directly from browser to YouTube
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ backgroundColor: 'var(--color-cream)', padding: '0.9rem 1rem', borderRadius: '12px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+                        <Film size={18} color="var(--color-berry)" style={{ flexShrink: 0 }} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, color: 'var(--color-plum)', fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {selectedFile.name}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            {formatFileSize(selectedFile.size)} • {selectedFile.type || 'video'} • Privacy: Unlisted
+                          </div>
+                        </div>
+                      </div>
+                      {!isUploading && (
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: '0.76rem', padding: '0.25rem 0.6rem', flexShrink: 0 }}
+                        >
+                          Change
+                        </button>
+                      )}
+                    </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  <span>{progressPercent}% completed</span>
-                  <span>{formatFileSize(uploadedBytes)} / {selectedFile ? formatFileSize(selectedFile.size) : ''}</span>
-                </div>
+                    {uploadState !== 'idle' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginTop: '0.25rem' }}>
+                        <div style={{ width: '100%', height: '8px', backgroundColor: '#E8DCE0', borderRadius: '999px', overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              width: `${progressPercent}%`,
+                              height: '100%',
+                              backgroundColor: uploadState === 'Failed' ? '#D32F2F' : 'var(--color-berry)',
+                              transition: 'width 0.25s ease'
+                            }}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                          <span>
+                            {uploadState}
+                            {totalChunks > 0 && uploadState === 'Uploading' ? ` (Chunk ${currentChunk}/${totalChunks})` : ''}
+                          </span>
+                          <span>
+                            {progressPercent}% ({formatFileSize(uploadedBytes)} / {formatFileSize(selectedFile.size)})
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                <div style={{ fontSize: '0.75rem', color: 'var(--color-plum)', opacity: 0.8, textAlign: 'center' }}>
-                  Chunk {currentChunk} of {totalChunks} • Direct private backend stream
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
                   <button
                     type="button"
                     onClick={handleCancelUpload}
-                    className="btn btn-secondary btn-sm"
-                    style={{ fontSize: '0.8rem' }}
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.86rem' }}
                   >
-                    Cancel Upload
+                    {isUploading ? 'Cancel Upload' : 'Close'}
                   </button>
-                </div>
-              </div>
-            )}
-
-            {/* Success view */}
-            {uploadStatus === 'success' && (
-              <div style={{ textAlign: 'center', padding: '1rem 0' }}>
-                <div
-                  style={{
-                    width: '50px',
-                    height: '50px',
-                    borderRadius: '50%',
-                    backgroundColor: '#E8F5E9',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    margin: '0 auto 0.75rem auto'
-                  }}
-                >
-                  <Check size={28} color="#2E7D32" />
-                </div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#2E7D32', marginBottom: '0.3rem' }}>
-                  Video Ready on Google Drive
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Associated with {lessonTitle}. Click "Save Masterclass" when done to publish your course changes.
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.2rem' }}>
-                  <button
-                    type="button"
-                    onClick={() => setUploadModalOpen(false)}
-                    className="btn btn-primary btn-sm"
-                    style={{ padding: '0.4rem 1.4rem' }}
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Error view */}
-            {uploadStatus === 'error' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '0.6rem',
-                    padding: '0.75rem',
-                    backgroundColor: '#FFEBEE',
-                    borderRadius: '8px',
-                    color: '#C62828',
-                    fontSize: '0.82rem'
-                  }}
-                >
-                  <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div>{errorMessage}</div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                  <button
-                    type="button"
-                    onClick={() => setUploadModalOpen(false)}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    Dismiss
-                  </button>
-                  {errorMessage?.includes('Admin Settings') ? (
-                    <a
-                      href="/api/admin/storage/google-drive/auth"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-primary btn-sm"
-                      style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-                    >
-                      <UploadCloud size={14} />
-                      <span>Authorize Google Drive Now</span>
-                    </a>
-                  ) : selectedFile ? (
+                  {selectedFile && !isUploading && (
                     <button
                       type="button"
-                      onClick={() => startUploadFlow(selectedFile)}
-                      className="btn btn-primary btn-sm"
+                      onClick={handleStartDirectUpload}
+                      className="btn btn-primary"
+                      style={{ fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
                     >
-                      Retry Upload
+                      <UploadCloud size={15} /> Start Direct Upload
                     </button>
-                  ) : null}
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, color: 'var(--color-plum)', marginBottom: '0.4rem' }}>
+                    Unlisted YouTube URL or 11-Character Video ID
+                  </label>
+                  <input
+                    type="text"
+                    value={pasteInput}
+                    onChange={(e) => { setPasteInput(e.target.value); setErrorMessage(null); }}
+                    placeholder="https://youtu.be/... or https://www.youtube.com/watch?v=... or dQw4w9WgXcQ"
+                    className="input-field"
+                  />
+                  <p style={{ margin: '0.4rem 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Supports <code>youtu.be/...</code>, <code>youtube.com/watch?v=...</code>, <code>youtube.com/embed/...</code>, or direct Video ID.
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.86rem' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAttachPastedLink}
+                    className="btn btn-primary"
+                    style={{ fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                  >
+                    <CheckCircle2 size={15} /> Attach YouTube Video
+                  </button>
                 </div>
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-    </div>
+    </>
   );
 };
