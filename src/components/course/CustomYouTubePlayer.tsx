@@ -291,13 +291,16 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
         />
       )}
 
-      {/* Paused / Idle Cover Overlay */}
+      {/* Paused / Idle Cover Overlay (matches iframe box above 52px bar so play button aligns with YouTube's center) */}
       {!isPlaying && (
         <div
           onClick={togglePlay}
           style={{
             position: 'absolute',
-            inset: 0,
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: '52px',
             backgroundColor: 'transparent',
             zIndex: 3,
             display: 'flex',
