@@ -68,7 +68,8 @@ export const AdminCourseEdit: React.FC = () => {
   const categoryThumbInputRef = useRef<HTMLInputElement | null>(null);
   const [categoryId, setCategoryId] = useState(categories[0]?.id || 'cat-1');
   const [skillLevel, setSkillLevel] = useState<SkillLevel>('All Levels');
-  const [price, setPrice] = useState<number>(1);
+  const defaultCoursePrice = Number(storageService.getSettings().defaultCoursePrice) || 599;
+  const [price, setPrice] = useState<number>(defaultCoursePrice);
   const [originalPrice, setOriginalPrice] = useState<number>(1499);
   const [status, setStatus] = useState<'published' | 'draft'>('published');
   const [featured, setFeatured] = useState(false);
@@ -164,7 +165,7 @@ export const AdminCourseEdit: React.FC = () => {
     setThumbnail(existing.thumbnail || '/images/hero-cake.png');
     setCategoryId(existing.categoryId || existing.category_id || categories[0]?.id || 'cat-1');
     setSkillLevel(existing.skillLevel || existing.skill_level || 'All Levels');
-    setPrice(Number(existing.price) || 499);
+    setPrice(existing.price !== undefined && existing.price !== null ? Number(existing.price) : defaultCoursePrice);
     setOriginalPrice(Number(existing.originalPrice || existing.original_price) || 1499);
     setStatus(existing.status === 'published' ? 'published' : 'draft');
     setFeatured(Boolean(existing.featured));
@@ -640,7 +641,7 @@ export const AdminCourseEdit: React.FC = () => {
       categoryId,
       categoryName: selectedCategoryObj?.name || 'Cake Baking',
       skillLevel,
-      price: Number(price) || 499,
+      price: Number.isFinite(Number(price)) && Number(price) >= 0 ? Number(price) : defaultCoursePrice,
       originalPrice: Number(originalPrice) || 1499,
       status,
       featured,
@@ -1228,7 +1229,7 @@ export const AdminCourseEdit: React.FC = () => {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 600, color: 'var(--color-plum)', marginBottom: '0.4rem' }}>
-                    Course Fee (INR) * <span style={{ color: 'var(--color-berry)', fontWeight: 400 }}>(Default ₹499)</span>
+                    Course Fee (INR) * <span style={{ color: 'var(--color-berry)', fontWeight: 400 }}>(Default ₹{defaultCoursePrice})</span>
                   </label>
                   <input
                     type="number"

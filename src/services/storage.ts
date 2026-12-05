@@ -976,7 +976,7 @@ const initialSettings: AcademySettings = {
   supportPhone: '+91 73974 36722 / +91 93630 36722',
   currency: 'INR',
   currencySymbol: '₹',
-  defaultCoursePrice: 1,
+  defaultCoursePrice: 599,
   maintenanceMode: false
 };
 
