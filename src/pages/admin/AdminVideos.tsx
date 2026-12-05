@@ -2246,7 +2246,6 @@ export const AdminVideos: React.FC = () => {
               style={{
                 position: 'relative',
                 width: '100%',
-                paddingTop: '56.25%',
                 backgroundColor: '#1A0E12'
               }}
             >
@@ -2262,19 +2261,21 @@ export const AdminVideos: React.FC = () => {
                 }
                 if (rawRef.trim().length > 0 && !rawRef.startsWith('/api/videos/stream/')) {
                   return (
-                    <video
-                      controls
-                      autoPlay
-                      src={rawRef}
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'contain'
-                      }}
-                    />
+                    <div style={{ position: 'relative', paddingTop: '56.25%' }}>
+                      <video
+                        controls
+                        autoPlay
+                        src={rawRef}
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'contain'
+                        }}
+                      />
+                    </div>
                   );
                 }
                 return null;

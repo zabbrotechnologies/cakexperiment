@@ -259,19 +259,19 @@ export const CourseClassroom: React.FC = () => {
     <div style={{ backgroundColor: '#FDF7F5', minHeight: '100vh', paddingBottom: '4rem' }}>
       
       {/* Classroom Top Bar */}
-      <div style={{ backgroundColor: '#FFFFFF', borderBottom: '1px solid var(--border-subtle)', padding: '0.8rem 1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <Link to="/learn" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--color-plum)', fontSize: '0.88rem', fontWeight: 500 }}>
+      <div className="classroom-topbar" style={{ backgroundColor: '#FFFFFF', borderBottom: '1px solid var(--border-subtle)', padding: '0.8rem 1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div className="classroom-title-group" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', minWidth: 0 }}>
+          <Link to="/learn" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--color-plum)', fontSize: '0.88rem', fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>
             <ChevronLeft size={16} /> Back to Dashboard
           </Link>
-          <span style={{ color: 'var(--border-subtle)' }}>|</span>
-          <h2 style={{ fontSize: '1.1rem', color: 'var(--color-plum)', fontWeight: 600, margin: 0 }}>
+          <span className="classroom-divider" style={{ color: 'var(--border-subtle)' }}>|</span>
+          <h2 style={{ fontSize: '1.05rem', color: 'var(--color-plum)', fontWeight: 600, margin: 0, lineHeight: 1.3 }}>
             {course.title}
           </h2>
         </div>
 
         {/* Course Progress Indicator & Certificate Unlock */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+        <div className="classroom-progress-group" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
             <div style={{ width: '120px', height: '6px', backgroundColor: 'var(--color-blush)', borderRadius: '3px', overflow: 'hidden' }}>
               <div style={{ width: `${progress}%`, height: '100%', backgroundColor: isAllCompleted ? '#2E7D32' : 'var(--color-berry)', transition: 'width 0.3s ease' }} />
@@ -327,13 +327,13 @@ export const CourseClassroom: React.FC = () => {
       </div>
 
       {/* Main Classroom Layout: Player on Left, Modules Sidebar on Right */}
-      <div className="container" style={{ marginTop: '2rem' }}>
+      <div className="container classroom-main-container" style={{ marginTop: '2rem' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '2rem' }} className="classroom-grid">
           
           {/* Left Column: Video Player & Lesson Body */}
-          <div>
+          <div style={{ minWidth: 0 }}>
             
-            {/* HTML5 Video Player Container */}
+            {/* Video Player Container */}
             <div
               style={{
                 borderRadius: 'var(--radius-lg)',
@@ -341,7 +341,6 @@ export const CourseClassroom: React.FC = () => {
                 backgroundColor: '#000000',
                 boxShadow: 'var(--shadow-lg)',
                 position: 'relative',
-                paddingTop: '56.25%', // 16:9 ratio
                 border: '1px solid var(--border-subtle)'
               }}
             >
@@ -358,50 +357,54 @@ export const CourseClassroom: React.FC = () => {
 
                 if (rawRef && !rawRef.startsWith('/api/videos/stream/')) {
                   return (
-                    <video
-                      key={`${activeLesson.id}-${rawRef}`}
-                      controls
-                      controlsList="nodownload"
-                      disablePictureInPicture
-                      onContextMenu={(e) => e.preventDefault()}
-                      autoPlay
-                      poster={course.thumbnail || (course as any).image}
-                      src={rawRef}
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'contain'
-                      }}
-                    />
+                    <div style={{ position: 'relative', paddingTop: '56.25%' }}>
+                      <video
+                        key={`${activeLesson.id}-${rawRef}`}
+                        controls
+                        controlsList="nodownload"
+                        disablePictureInPicture
+                        onContextMenu={(e) => e.preventDefault()}
+                        autoPlay
+                        poster={course.thumbnail || (course as any).image}
+                        src={rawRef}
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'contain'
+                        }}
+                      />
+                    </div>
                   );
                 }
 
                 return (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#E5E7EB',
-                      fontSize: '0.95rem',
-                      padding: '1.5rem',
-                      textAlign: 'center'
-                    }}
-                  >
-                    Video for this lesson is being prepared. Please check back shortly.
+                  <div style={{ position: 'relative', paddingTop: '56.25%' }}>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#E5E7EB',
+                        fontSize: '0.95rem',
+                        padding: '1.5rem',
+                        textAlign: 'center'
+                      }}
+                    >
+                      Video for this lesson is being prepared. Please check back shortly.
+                    </div>
                   </div>
                 );
               })()}
             </div>
 
             {/* Lesson Title & Completion Controls */}
-            <div style={{ backgroundColor: '#FFFFFF', borderRadius: 'var(--radius-lg)', padding: '1.8rem', marginTop: '1.5rem', border: '1px solid var(--border-subtle)', boxShadow: 'var(--shadow-sm)' }}>
+            <div className="classroom-lesson-card" style={{ backgroundColor: '#FFFFFF', borderRadius: 'var(--radius-lg)', padding: '1.8rem', marginTop: '1.5rem', border: '1px solid var(--border-subtle)', boxShadow: 'var(--shadow-sm)' }}>
               
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.2rem', paddingBottom: '1.2rem', borderBottom: '1px solid var(--border-subtle)' }}>
                 <div>
@@ -446,7 +449,7 @@ export const CourseClassroom: React.FC = () => {
               </p>
 
               {/* Prev / Next Lesson Navigation Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '1.2rem', borderTop: '1px solid var(--border-subtle)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', paddingTop: '1.2rem', borderTop: '1px solid var(--border-subtle)' }}>
                 {prevLesson ? (
                   <button
                     onClick={() => setActiveLesson(prevLesson)}
@@ -849,6 +852,30 @@ export const CourseClassroom: React.FC = () => {
         @media (max-width: 900px) {
           .classroom-grid {
             grid-template-columns: 1fr !important;
+            gap: 1.25rem !important;
+          }
+        }
+        @media (max-width: 640px) {
+          .classroom-topbar {
+            padding: 0.75rem 1rem !important;
+            gap: 0.65rem !important;
+          }
+          .classroom-divider {
+            display: none !important;
+          }
+          .classroom-progress-group {
+            width: 100%;
+            justify-content: space-between;
+          }
+          .classroom-main-container {
+            margin-top: 1rem !important;
+          }
+          .classroom-lesson-card {
+            padding: 1.15rem !important;
+            margin-top: 1rem !important;
+          }
+          .classroom-lesson-card h1 {
+            font-size: 1.3rem !important;
           }
         }
       `}</style>

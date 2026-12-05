@@ -251,107 +251,109 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
       onContextMenu={(e) => e.preventDefault()}
       aria-label={title || 'Course Video Player'}
       style={{
-        position: 'absolute',
-        inset: 0,
+        position: 'relative',
         width: '100%',
-        height: '100%',
+        height: isFullscreen ? '100%' : 'auto',
+        display: 'flex',
+        flexDirection: 'column',
         backgroundColor: '#000000',
         overflow: 'hidden',
         userSelect: 'none'
       }}
     >
-      {/* Non-interactive YouTube IFrame Host (sits above the 52px control bar so captions are never clipped) */}
+      {/* 16:9 Video Stage (full-width edge-to-edge; captions & center play button stay 100% aligned) */}
       <div
-        ref={hostRef}
         style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: '52px',
+          position: 'relative',
           width: '100%',
-          height: 'calc(100% - 52px)',
-          pointerEvents: 'none'
+          ...(isFullscreen ? { flex: 1, minHeight: 0 } : { paddingTop: '56.25%' }),
+          backgroundColor: '#000000',
+          overflow: 'hidden'
         }}
-      />
-
-      {/* Transparent Click-to-Pause Overlay while playing (above bottom 52px bar) */}
-      {isPlaying && (
+      >
+        {/* Non-interactive YouTube IFrame Host */}
         <div
-          onClick={togglePlay}
+          ref={hostRef}
           style={{
             position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: '52px',
-            zIndex: 2,
-            cursor: 'pointer'
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            pointerEvents: 'none'
           }}
         />
-      )}
 
-      {/* Paused / Idle Cover Overlay (matches iframe box above 52px bar so play button aligns with YouTube's center) */}
-      {!isPlaying && (
-        <div
-          onClick={togglePlay}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: '52px',
-            backgroundColor: 'transparent',
-            zIndex: 3,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: isReady ? 'pointer' : 'default'
-          }}
-        >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              togglePlay();
-            }}
-            disabled={!isReady}
-            aria-label="Play video"
+        {/* Transparent Click-to-Pause Overlay while playing */}
+        {isPlaying && (
+          <div
+            onClick={togglePlay}
             style={{
-              width: '68px',
-              height: '68px',
-              borderRadius: '50%',
-              border: 'none',
-              backgroundColor: '#A95768',
-              color: '#FFFFFF',
+              position: 'absolute',
+              inset: 0,
+              zIndex: 2,
+              cursor: 'pointer'
+            }}
+          />
+        )}
+
+        {/* Paused / Idle Cover Overlay */}
+        {!isPlaying && (
+          <div
+            onClick={togglePlay}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundColor: 'transparent',
+              zIndex: 3,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              cursor: isReady ? 'pointer' : 'wait',
-              boxShadow: '0 8px 28px rgba(0, 0, 0, 0.5)',
-              opacity: isReady ? 1 : 0.75
+              cursor: isReady ? 'pointer' : 'default'
             }}
           >
-            <Play size={28} fill="#FFFFFF" color="#FFFFFF" style={{ marginLeft: '3px' }} />
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePlay();
+              }}
+              disabled={!isReady}
+              aria-label="Play video"
+              style={{
+                width: '68px',
+                height: '68px',
+                borderRadius: '50%',
+                border: 'none',
+                backgroundColor: '#A95768',
+                color: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: isReady ? 'pointer' : 'wait',
+                boxShadow: '0 8px 28px rgba(0, 0, 0, 0.5)',
+                opacity: isReady ? 1 : 0.75
+              }}
+            >
+              <Play size={28} fill="#FFFFFF" color="#FFFFFF" style={{ marginLeft: '3px' }} />
+            </button>
+          </div>
+        )}
+      </div>
 
-      {/* Solid Opaque #000000 52px Bottom Control Bar (covers YouTube branding & Share/Watch Later) */}
+      {/* Solid Opaque #000000 Bottom Control Bar (sits below 16:9 stage so captions are never clipped & fits 360px mobile) */}
       <div
         style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: '52px',
+          width: '100%',
+          height: '46px',
           backgroundColor: '#000000',
           zIndex: 4,
           display: 'flex',
           alignItems: 'center',
-          gap: '0.75rem',
-          padding: '0 1rem',
-          color: '#FFFFFF'
+          gap: '0.4rem',
+          padding: '0 0.6rem',
+          color: '#FFFFFF',
+          boxSizing: 'border-box',
+          flexShrink: 0
         }}
       >
         <button
@@ -366,13 +368,22 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            padding: '0.25rem'
+            padding: '0.2rem',
+            flexShrink: 0
           }}
         >
-          {isPlaying ? <Pause size={18} /> : <Play size={18} fill="#FFFFFF" />}
+          {isPlaying ? <Pause size={17} /> : <Play size={17} fill="#FFFFFF" />}
         </button>
 
-        <span style={{ fontSize: '0.78rem', fontVariantNumeric: 'tabular-nums', minWidth: '82px', color: '#E5E7EB' }}>
+        <span
+          style={{
+            fontSize: '0.72rem',
+            fontVariantNumeric: 'tabular-nums',
+            whiteSpace: 'nowrap',
+            color: '#E5E7EB',
+            flexShrink: 0
+          }}
+        >
           {formatTime(currentTime)} / {formatTime(duration)}
         </span>
 
@@ -386,6 +397,8 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
           aria-label="Seek video"
           style={{
             flex: 1,
+            minWidth: 0,
+            width: '100%',
             accentColor: '#A95768',
             cursor: 'pointer',
             height: '4px'
@@ -401,9 +414,10 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
             color: '#FFFFFF',
             border: '1px solid #3F3F46',
             borderRadius: '6px',
-            padding: '0.2rem 0.4rem',
-            fontSize: '0.75rem',
-            cursor: 'pointer'
+            padding: '0.18rem 0.25rem',
+            fontSize: '0.72rem',
+            cursor: 'pointer',
+            flexShrink: 0
           }}
         >
           <option value={1}>1x</option>
@@ -427,13 +441,14 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
             cursor: isReady ? 'pointer' : 'default',
             display: 'flex',
             alignItems: 'center',
-            gap: '0.25rem',
-            padding: '0.2rem 0.45rem',
-            fontSize: '0.72rem',
-            fontWeight: 600
+            gap: '0.2rem',
+            padding: '0.18rem 0.35rem',
+            fontSize: '0.68rem',
+            fontWeight: 600,
+            flexShrink: 0
           }}
         >
-          <Captions size={15} />
+          <Captions size={14} />
           <span>CC</span>
         </button>
 
@@ -448,10 +463,11 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            padding: '0.25rem'
+            padding: '0.2rem',
+            flexShrink: 0
           }}
         >
-          {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
         </button>
 
         <button
@@ -465,10 +481,11 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            padding: '0.25rem'
+            padding: '0.2rem',
+            flexShrink: 0
           }}
         >
-          {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+          {isFullscreen ? <Minimize size={17} /> : <Maximize size={17} />}
         </button>
       </div>
     </div>

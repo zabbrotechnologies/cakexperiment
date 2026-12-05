@@ -1536,25 +1536,27 @@ export const CourseDetail: React.FC = () => {
                 <X size={20} />
               </button>
             </div>
-            <div style={{ position: 'relative', paddingTop: '56.25%', backgroundColor: '#000' }}>
+            <div style={{ position: 'relative', backgroundColor: '#000' }}>
               {(() => {
                 const ytId = extractYouTubeVideoId(previewVideoUrl);
                 if (ytId) {
                   return <CustomYouTubePlayer key={ytId} videoId={ytId} title={course.title} />;
                 }
                 return (
-                  <video
-                    key={previewVideoUrl}
-                    controls
-                    controlsList="nodownload"
-                    disablePictureInPicture
-                    onContextMenu={(e) => e.preventDefault()}
-                    autoPlay
-                    playsInline
-                    preload="metadata"
-                    src={previewVideoUrl}
-                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
+                  <div style={{ position: 'relative', paddingTop: '56.25%' }}>
+                    <video
+                      key={previewVideoUrl}
+                      controls
+                      controlsList="nodownload"
+                      disablePictureInPicture
+                      onContextMenu={(e) => e.preventDefault()}
+                      autoPlay
+                      playsInline
+                      preload="metadata"
+                      src={previewVideoUrl}
+                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'contain' }}
+                    />
+                  </div>
                 );
               })()}
             </div>
