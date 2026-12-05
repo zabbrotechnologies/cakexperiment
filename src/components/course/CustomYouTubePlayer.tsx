@@ -291,14 +291,14 @@ export const CustomYouTubePlayer: React.FC<CustomYouTubePlayerProps> = ({ videoI
         />
       )}
 
-      {/* Paused / Idle Cover Overlay (hides YouTube's underlying play/replay icon & header) */}
+      {/* Paused / Idle Cover Overlay */}
       {!isPlaying && (
         <div
           onClick={togglePlay}
           style={{
             position: 'absolute',
             inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+            backgroundColor: 'transparent',
             zIndex: 3,
             display: 'flex',
             alignItems: 'center',
