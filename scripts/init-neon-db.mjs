@@ -372,7 +372,7 @@ async function initSchema() {
   `;
 
   // Provision Admin User
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@cakexperiment.demo';
+  const adminEmail = process.env.ADMIN_EMAIL || 'admin@cakexperiment';
   const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@12345';
   console.log(`Ensuring provisioned administrator account for: ${adminEmail}...`);
 

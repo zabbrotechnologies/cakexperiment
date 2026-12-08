@@ -16,7 +16,7 @@ import {
 
 // Predefined Demo Credentials
 export const DEMO_ADMIN = {
-  email: 'admin@cakexperiment.demo',
+  email: 'admin@cakexperiment',
   password: 'Admin@12345',
   role: 'admin' as const
 };
