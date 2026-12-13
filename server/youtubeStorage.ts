@@ -454,10 +454,26 @@ export async function handleCreateYouTubeUploadSession(
   }));
 }
 
+function parseIsoDuration(iso?: string): { durationSeconds?: number; durationFormatted?: string } {
+  if (!iso || typeof iso !== 'string') return {};
+  const match = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!match) return {};
+  const hours = Number(match[1] || 0);
+  const mins = Number(match[2] || 0);
+  const secs = Number(match[3] || 0);
+  const total = hours * 3600 + mins * 60 + secs;
+  if (!Number.isFinite(total) || total <= 0) return {};
+  const formatted =
+    hours > 0
+      ? `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+      : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return { durationSeconds: total, durationFormatted: formatted };
+}
+
 async function fetchYouTubeVideoDetails(videoId: string) {
   const accessToken = await getValidYouTubeAccessToken();
   const ytRes = await fetch(
-    `${YOUTUBE_API_BASE}/videos?part=status,processingDetails&id=${encodeURIComponent(videoId)}`,
+    `${YOUTUBE_API_BASE}/videos?part=status,processingDetails,contentDetails&id=${encodeURIComponent(videoId)}`,
     {
       headers: { Authorization: `Bearer ${accessToken}` }
     }
@@ -471,6 +487,7 @@ async function fetchYouTubeVideoDetails(videoId: string) {
       id: string;
       status?: { privacyStatus?: string; uploadStatus?: string };
       processingDetails?: { processingStatus?: string };
+      contentDetails?: { duration?: string };
     }>;
   };
   const item = ytJson.items?.[0];
@@ -483,7 +500,8 @@ async function fetchYouTubeVideoDetails(videoId: string) {
     rawProc === 'succeeded' ? 'succeeded' :
     rawProc === 'failed' || rawProc === 'terminated' ? 'failed' : 'processing';
   const videoStatus = processingStatus === 'succeeded' ? 'ready' : processingStatus === 'failed' ? 'failed' : 'processing';
-  return { privacyStatus, processingStatus, videoStatus };
+  const { durationSeconds, durationFormatted } = parseIsoDuration(item.contentDetails?.duration);
+  return { privacyStatus, processingStatus, videoStatus, durationSeconds, durationFormatted };
 }
 
 export async function handleCompleteYouTubeUpload(body: any, res: ServerResponse): Promise<void> {
@@ -494,7 +512,7 @@ export async function handleCompleteYouTubeUpload(body: any, res: ServerResponse
     return;
   }
 
-  const { privacyStatus, processingStatus, videoStatus } = await fetchYouTubeVideoDetails(String(videoId));
+  const { privacyStatus, processingStatus, videoStatus, durationSeconds, durationFormatted } = await fetchYouTubeVideoDetails(String(videoId));
   const embedUrl = `https://www.youtube.com/embed/${videoId}`;
 
   await ensureYouTubeSchema();
@@ -507,6 +525,7 @@ export async function handleCompleteYouTubeUpload(body: any, res: ServerResponse
         youtube_processing_status = ${processingStatus},
         video_status = ${videoStatus},
         video_reference = ${embedUrl},
+        duration = COALESCE(${durationFormatted || null}, duration),
         video_filename = COALESCE(${filename || null}, video_filename),
         video_size = COALESCE(${fileSize ? Number(fileSize) : null}, video_size),
         video_mime = COALESCE(${mimeType || null}, video_mime),
@@ -522,7 +541,9 @@ export async function handleCompleteYouTubeUpload(body: any, res: ServerResponse
     privacyStatus,
     processingStatus,
     videoStatus,
-    embedUrl
+    embedUrl,
+    ...(durationSeconds ? { durationSeconds } : {}),
+    ...(durationFormatted ? { durationFormatted } : {})
   }));
 }
 
@@ -535,8 +556,8 @@ export async function handleYouTubeVideoStatus(parsedUrl: URL, res: ServerRespon
     return;
   }
 
-  const { privacyStatus, processingStatus, videoStatus } = await fetchYouTubeVideoDetails(videoId);
-  if (lessonId && (processingStatus === 'succeeded' || processingStatus === 'failed')) {
+  const { privacyStatus, processingStatus, videoStatus, durationSeconds, durationFormatted } = await fetchYouTubeVideoDetails(videoId);
+  if (lessonId && (processingStatus === 'succeeded' || processingStatus === 'failed' || durationFormatted)) {
     await ensureYouTubeSchema();
     const sql = getDb();
     await sql`
@@ -544,6 +565,7 @@ export async function handleYouTubeVideoStatus(parsedUrl: URL, res: ServerRespon
       SET youtube_privacy_status = ${privacyStatus},
           youtube_processing_status = ${processingStatus},
           video_status = ${videoStatus},
+          duration = COALESCE(${durationFormatted || null}, duration),
           updated_at = NOW()
       WHERE id = ${lessonId} AND youtube_video_id = ${videoId};
     `;
@@ -554,7 +576,9 @@ export async function handleYouTubeVideoStatus(parsedUrl: URL, res: ServerRespon
     videoId,
     privacyStatus,
     processingStatus,
-    videoStatus
+    videoStatus,
+    ...(durationSeconds ? { durationSeconds } : {}),
+    ...(durationFormatted ? { durationFormatted } : {})
   }));
 }
 

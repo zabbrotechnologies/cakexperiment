@@ -76,6 +76,7 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
   const [totalChunks, setTotalChunks] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isFetchingMeta, setIsFetchingMeta] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -148,9 +149,11 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
 
       let finalProcessing = result.processingStatus;
       let finalVideoStatus = result.videoStatus;
+      let ytDurationFormatted = result.durationFormatted;
+      let ytDurationSeconds = result.durationSeconds;
 
-      // Poll YouTube processing status briefly if still processing
-      if (finalProcessing === 'processing') {
+      // Poll YouTube processing status briefly if still processing (or duration not ready yet)
+      if (finalProcessing === 'processing' || !ytDurationFormatted) {
         setUploadState('Processing video');
         for (let attempt = 0; attempt < 18; attempt++) {
           if (abortController.signal.aborted) break;
@@ -159,7 +162,9 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
             const st = await pollYouTubeVideoStatus(result.videoId, lessonId, abortController.signal);
             finalProcessing = st.processingStatus;
             finalVideoStatus = st.videoStatus;
-            if (st.processingStatus === 'succeeded' || st.processingStatus === 'failed') {
+            if (st.durationFormatted) ytDurationFormatted = st.durationFormatted;
+            if (st.durationSeconds) ytDurationSeconds = st.durationSeconds;
+            if ((st.processingStatus === 'succeeded' && ytDurationFormatted) || st.processingStatus === 'failed') {
               break;
             }
           } catch {
@@ -184,8 +189,8 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
         videoStatus: finalVideoStatus,
         filename: selectedFile.name,
         sizeBytes: selectedFile.size,
-        durationFormatted: detectedMeta?.formatted,
-        durationSeconds: detectedMeta?.seconds
+        durationFormatted: ytDurationFormatted || detectedMeta?.formatted,
+        durationSeconds: ytDurationSeconds || detectedMeta?.seconds
       });
 
       if (previousVideoId && previousVideoId !== result.videoId) {
@@ -228,21 +233,51 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
     }
   };
 
-  const handleAttachPastedLink = () => {
+  const handleAttachPastedLink = async () => {
     const vid = extractYouTubeVideoId(pasteInput);
     if (!vid) {
       setErrorMessage('Please enter a valid YouTube Unlisted URL (youtu.be/..., youtube.com/watch?v=..., youtube.com/embed/...) or 11-character video ID.');
       return;
     }
 
+    setErrorMessage(null);
+    setIsFetchingMeta(true);
+    let durationFormatted: string | undefined;
+    let durationSeconds: number | undefined;
+    let privacyStatus = 'unlisted';
+    let processingStatus: 'processing' | 'succeeded' | 'failed' = 'succeeded';
+    let resolvedVideoStatus: 'processing' | 'ready' | 'failed' = 'ready';
+
+    try {
+      const st = await pollYouTubeVideoStatus(vid, lessonId);
+      durationFormatted = st.durationFormatted;
+      durationSeconds = st.durationSeconds;
+      privacyStatus = st.privacyStatus || 'unlisted';
+      processingStatus = st.processingStatus || 'succeeded';
+      resolvedVideoStatus = st.videoStatus || 'ready';
+    } catch {
+      // Allow attaching link even if metadata fetch is temporarily unavailable
+    } finally {
+      setIsFetchingMeta(false);
+    }
+
+    const previousVideoId = resolvedYoutubeId;
     onVideoUploaded({
       videoReference: `https://www.youtube.com/embed/${vid}`,
       videoProvider: 'youtube',
       youtubeVideoId: vid,
-      youtubePrivacyStatus: 'unlisted',
-      youtubeProcessingStatus: 'succeeded',
-      videoStatus: 'ready'
+      youtubePrivacyStatus: privacyStatus,
+      youtubeProcessingStatus: processingStatus,
+      videoStatus: resolvedVideoStatus,
+      ...(durationFormatted ? { durationFormatted, durationSeconds } : {})
     });
+
+    if (previousVideoId && previousVideoId !== vid) {
+      deleteYouTubeLessonVideo({ videoId: previousVideoId, clearLesson: false }).catch(() => {
+        // Best-effort cleanup of replaced video on YouTube
+      });
+    }
+
     setModalOpen(false);
   };
 
@@ -581,11 +616,20 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
                   </button>
                   <button
                     type="button"
+                    disabled={isFetchingMeta}
                     onClick={handleAttachPastedLink}
                     className="btn btn-primary"
-                    style={{ fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                    style={{ fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', opacity: isFetchingMeta ? 0.75 : 1 }}
                   >
-                    <CheckCircle2 size={15} /> Attach YouTube Video
+                    {isFetchingMeta ? (
+                      <>
+                        <Loader2 size={15} className="spin" /> Fetching Duration...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={15} /> Attach YouTube Video
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

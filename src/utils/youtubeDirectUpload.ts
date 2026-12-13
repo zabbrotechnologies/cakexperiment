@@ -33,6 +33,8 @@ export interface YouTubeUploadResult {
   privacyStatus: string;
   processingStatus: 'processing' | 'succeeded' | 'failed';
   videoStatus: 'processing' | 'ready' | 'failed';
+  durationSeconds?: number;
+  durationFormatted?: string;
 }
 
 export function extractYouTubeVideoId(input: string): string | null {
@@ -325,6 +327,8 @@ export async function pollYouTubeVideoStatus(
   privacyStatus: string;
   processingStatus: 'processing' | 'succeeded' | 'failed';
   videoStatus: 'processing' | 'ready' | 'failed';
+  durationSeconds?: number;
+  durationFormatted?: string;
 }> {
   const params = new URLSearchParams({ videoId });
   if (lessonId) params.set('lessonId', lessonId);
