@@ -28,7 +28,8 @@ import {
   handleYouTubeDisconnect,
   handleCreateYouTubeUploadSession,
   handleCompleteYouTubeUpload,
-  handleYouTubeVideoStatus
+  handleYouTubeVideoStatus,
+  handleDeleteYouTubeVideo
 } from './youtubeStorage.ts';
 
 const S3_HOST_IPS: Record<string, string> = {
@@ -550,6 +551,18 @@ export async function handleNeonApi(req: IncomingMessage, res: ServerResponse, n
         return;
       }
       await handleYouTubeVideoStatus(parsedUrl, res);
+      return;
+    }
+
+    if (pathname === '/api/admin/storage/youtube/delete-video' && (req.method === 'POST' || req.method === 'DELETE')) {
+      const adminSession = await getAuthenticatedUser(req);
+      if (!adminSession || adminSession.role !== 'ADMIN') {
+        res.statusCode = 403;
+        res.end(JSON.stringify({ error: 'Admin authentication required.' }));
+        return;
+      }
+      const body = await readJsonBody(req);
+      await handleDeleteYouTubeVideo(body, res);
       return;
     }
 

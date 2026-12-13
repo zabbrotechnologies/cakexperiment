@@ -8,13 +8,15 @@ import {
   Trash2,
   Film,
   X,
-  Link as LinkIcon
+  Link as LinkIcon,
+  Loader2
 } from 'lucide-react';
 import { extractVideoDuration } from '../../utils/videoDuration';
 import {
   startYouTubeDirectUpload,
   pollYouTubeVideoStatus,
   extractYouTubeVideoId,
+  deleteYouTubeLessonVideo,
   YouTubeUploadState
 } from '../../utils/youtubeDirectUpload';
 
@@ -73,6 +75,7 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
   const [currentChunk, setCurrentChunk] = useState<number>(0);
   const [totalChunks, setTotalChunks] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -170,6 +173,7 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
       }
 
       const detectedMeta = durationPromiseRef.current ? await durationPromiseRef.current : null;
+      const previousVideoId = resolvedYoutubeId;
 
       onVideoUploaded({
         videoReference: result.embedUrl,
@@ -184,6 +188,12 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
         durationSeconds: detectedMeta?.seconds
       });
 
+      if (previousVideoId && previousVideoId !== result.videoId) {
+        deleteYouTubeLessonVideo({ videoId: previousVideoId, clearLesson: false }).catch(() => {
+          // Best-effort cleanup of replaced video on YouTube
+        });
+      }
+
       setModalOpen(false);
     } catch (err: any) {
       if (abortController.signal.aborted || err?.message === 'Upload cancelled by user.') {
@@ -195,6 +205,26 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
       }
     } finally {
       abortControllerRef.current = null;
+    }
+  };
+
+  const handleRemoveVideo = async () => {
+    if (isDeleting || disabled) return;
+    setIsDeleting(true);
+    try {
+      const res = await deleteYouTubeLessonVideo({
+        videoId: resolvedYoutubeId || undefined,
+        lessonId: lessonId || undefined,
+        clearLesson: true
+      });
+      onVideoRemoved();
+      if (res.warning) {
+        window.alert(res.warning);
+      }
+    } catch (err: any) {
+      window.alert(err?.message || 'Failed to delete lesson video. Please try again.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -276,21 +306,22 @@ export const LessonVideoUploadButton: React.FC<LessonVideoUploadButtonProps> = (
 
             <button
               type="button"
-              disabled={disabled}
-              onClick={onVideoRemoved}
-              title="Remove video from lesson"
+              disabled={disabled || isDeleting}
+              onClick={handleRemoveVideo}
+              title="Delete video from lesson and YouTube"
               style={{
                 background: '#FFF5F5',
                 border: '1px solid #FFCDD2',
                 color: '#D32F2F',
                 borderRadius: '6px',
                 padding: '0.3rem 0.45rem',
-                cursor: 'pointer',
+                cursor: isDeleting ? 'wait' : 'pointer',
                 display: 'inline-flex',
-                alignItems: 'center'
+                alignItems: 'center',
+                opacity: isDeleting ? 0.65 : 1
               }}
             >
-              <Trash2 size={13} />
+              {isDeleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
             </button>
           </>
         ) : (

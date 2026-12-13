@@ -343,3 +343,33 @@ export async function pollYouTubeVideoStatus(
 
   return res.json();
 }
+
+export async function deleteYouTubeLessonVideo(options: {
+  videoId?: string;
+  lessonId?: string;
+  clearLesson?: boolean;
+}): Promise<{
+  success: boolean;
+  deletedFromYouTube: boolean;
+  alreadyMissing?: boolean;
+  requiresReauth?: boolean;
+  clearedLesson?: boolean;
+  warning?: string;
+}> {
+  const res = await fetch('/api/admin/storage/youtube/delete-video', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders()
+    },
+    body: JSON.stringify(options)
+  });
+
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => ({}));
+    throw new Error(errJson.error || `Delete video failed (${res.status})`);
+  }
+
+  return res.json();
+}

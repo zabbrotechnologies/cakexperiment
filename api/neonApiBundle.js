@@ -60444,6 +60444,7 @@ var YOUTUBE_UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3";
 var YOUTUBE_SCOPES = [
   "https://www.googleapis.com/auth/youtube.upload",
   "https://www.googleapis.com/auth/youtube.readonly",
+  "https://www.googleapis.com/auth/youtube.force-ssl",
   "https://www.googleapis.com/auth/userinfo.email"
 ].join(" ");
 var schemaPromise = null;
@@ -60803,6 +60804,13 @@ async function handleCreateYouTubeUploadSession(body, req, res) {
   );
   if (!initRes.ok) {
     const errText = await initRes.text();
+    if (errText.includes("uploadLimitExceeded")) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({
+        error: 'YouTube daily upload limit reached for this channel. Verify your channel in YouTube Studio (Settings \u2192 Channel \u2192 Feature eligibility) or wait 24 hours. You can also use the "Paste YouTube Link" tab to attach an existing video.'
+      }));
+      return;
+    }
     res.statusCode = 502;
     res.end(JSON.stringify({ error: `YouTube upload session failed (${initRes.status}): ${errText}` }));
     return;
@@ -60907,6 +60915,75 @@ async function handleYouTubeVideoStatus(parsedUrl, res) {
     privacyStatus,
     processingStatus,
     videoStatus
+  }));
+}
+async function handleDeleteYouTubeVideo(body, res) {
+  const { videoId, lessonId, clearLesson = true } = body || {};
+  const cleanVideoId = typeof videoId === "string" ? videoId.trim() : "";
+  const cleanLessonId = typeof lessonId === "string" ? lessonId.trim() : "";
+  if (!cleanVideoId && !cleanLessonId) {
+    res.statusCode = 400;
+    res.end(JSON.stringify({ error: "Provide videoId or lessonId to delete." }));
+    return;
+  }
+  let deletedFromYouTube = false;
+  let alreadyMissing = false;
+  let requiresReauth = false;
+  let warning2;
+  if (cleanVideoId) {
+    try {
+      const accessToken = await getValidYouTubeAccessToken();
+      const ytRes = await fetch(
+        `${YOUTUBE_API_BASE}/videos?id=${encodeURIComponent(cleanVideoId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${accessToken}` }
+        }
+      );
+      if (ytRes.status === 204 || ytRes.ok) {
+        deletedFromYouTube = true;
+      } else if (ytRes.status === 404) {
+        deletedFromYouTube = true;
+        alreadyMissing = true;
+      } else {
+        const errText = await ytRes.text();
+        if (ytRes.status === 403 && (errText.includes("insufficientPermissions") || errText.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || errText.includes("forbidden"))) {
+          requiresReauth = true;
+          warning2 = "Removed from lesson, but YouTube requires re-authorization to delete videos directly. Go to Admin Settings \u2192 Authorize YouTube Account once to enable YouTube video deletion.";
+        } else {
+          warning2 = `Removed from lesson, but YouTube delete returned (${ytRes.status}): ${errText.slice(0, 200)}`;
+        }
+      }
+    } catch (err) {
+      warning2 = `Removed from lesson, but could not delete on YouTube: ${err?.message || "Unknown error"}`;
+    }
+  }
+  if (cleanLessonId && clearLesson !== false) {
+    await ensureYouTubeSchema();
+    const sql = getDb();
+    await sql`
+      UPDATE lessons
+      SET video_reference = '',
+          video_provider = NULL,
+          youtube_video_id = NULL,
+          youtube_privacy_status = NULL,
+          youtube_processing_status = NULL,
+          video_status = NULL,
+          video_filename = NULL,
+          video_size = NULL,
+          video_mime = NULL,
+          updated_at = NOW()
+      WHERE id = ${cleanLessonId};
+    `;
+  }
+  res.statusCode = 200;
+  res.end(JSON.stringify({
+    success: true,
+    deletedFromYouTube,
+    alreadyMissing,
+    requiresReauth,
+    clearedLesson: Boolean(cleanLessonId && clearLesson !== false),
+    ...warning2 ? { warning: warning2 } : {}
   }));
 }
 
@@ -61360,6 +61437,17 @@ async function handleNeonApi(req, res, next) {
         return;
       }
       await handleYouTubeVideoStatus(parsedUrl, res);
+      return;
+    }
+    if (pathname === "/api/admin/storage/youtube/delete-video" && (req.method === "POST" || req.method === "DELETE")) {
+      const adminSession = await getAuthenticatedUser(req);
+      if (!adminSession || adminSession.role !== "ADMIN") {
+        res.statusCode = 403;
+        res.end(JSON.stringify({ error: "Admin authentication required." }));
+        return;
+      }
+      const body = await readJsonBody(req);
+      await handleDeleteYouTubeVideo(body, res);
       return;
     }
     res.statusCode = 404;
